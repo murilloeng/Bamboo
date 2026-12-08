@@ -67,6 +67,7 @@ def main(path, out):
 	sec_dt = [struct.unpack('<2d', x[:16]) for x in r.table(L + 'SNDAT')]
 	mat_dat = [struct.unpack('<6d', x) for x in r.table(L + 'MADAT')]
 	off_vec = [struct.unpack('<6d', x) for x in r.table(L + 'EXCOR')]
+	off_row = [struct.unpack('<ii', x)[1] for x in r.table(L + 'EXREC')]
 	rel_flg = [struct.unpack('<Q', x)[0] for x in r.table(L + 'RLFLG')]
 	sup_flg = r.ints(L + 'SUFLG', '<H')
 	#default material: the only bamboo material attached to the structure
@@ -106,9 +107,9 @@ def main(path, out):
 			rel = rel_lbl[el_rel[i] - 1] if i < len(el_rel) and el_rel[i] else 0
 			off = (0.0,) * 6
 			if i < len(el_off) and el_off[i]:
-				#the label reference indexes EXCOR directly: going through the .003 EXREC permutation
-				#(off_row) instead halves the displacements compared with Robot's own results
-				off = off_vec[lb_ref[off_lbl[el_off[i] - 1] - 1] - 1]
+				#the label reference indexes EXREC, whose second field is the EXCOR row: this reading matches
+				#Robot's own results once the beams are subdivided (reading EXCOR directly gives 2.4x softer)
+				off = off_vec[off_row[lb_ref[off_lbl[el_off[i] - 1] - 1] - 1] - 1]
 			f.write('%4d %4d %4d %3d %3d %3d %+.4f' % (el_label[i], node_label[a - 1], node_label[b - 1], sec, mat, rel, el_ang[i]))
 			f.write(' %+.4f %+.4f %+.4f %+.4f %+.4f %+.4f\n' % off)
 	#releases

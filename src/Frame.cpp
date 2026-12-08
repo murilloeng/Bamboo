@@ -28,7 +28,7 @@
 #include "FEA/inc/Boundary/Loads/LoadCase.hpp"
 
 #include "FEA/inc/Analysis/Analysis.hpp"
-#include "FEA/inc/Analysis/Solvers/StaticNonlinear.hpp"
+#include "FEA/inc/Analysis/Solvers/StaticLinear.hpp"
 
 //Bamboo
 #include "Bamboo/inc/Frame.hpp"
@@ -122,23 +122,37 @@ namespace bamboo
 					ends[i] = index;
 				}
 			}
-			//element
+			//elements: beams split into ns elements (Beam3D is a low order element), trusses kept whole
+			const uint32_t ns = 4;
 			const bool truss = bar.release != 0 || rods.count(bar.section);
-			model.mesh()->create_element(truss ? element::Truss3D : element::Beam3D, {ends[0], ends[1]});
-			fea::mesh::elements::Frame* frame = (fea::mesh::elements::Frame*) model.mesh()->elements().back();
-			frame->material(&materials.at(bar.material));
-			if(tubes.count(bar.section)) frame->section(&tubes.at(bar.section));
-			else frame->section(&rods.at(bar.section));
-			//orientation
-			if(!truss)
+			const double* x1 = model.mesh()->node(ends[0])->position();
+			const double* x2 = model.mesh()->node(ends[1])->position();
+			const double t[] = {x2[0] - x1[0], x2[1] - x1[1], x2[2] - x1[2]};
+			const double x0[] = {x1[0], x1[1], x1[2]};
+			for(uint32_t k = 0, n1 = ends[0], n2; k < (truss ? 1 : ns); k++, n1 = n2)
 			{
-				const double* x1 = model.mesh()->node(ends[0])->position();
-				const double* x2 = model.mesh()->node(ends[1])->position();
-				const double t[] = {x2[0] - x1[0], x2[1] - x1[1], x2[2] - x1[2]};
-				const double c = fabs(t[2]) / sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
-				math::Vec3& s = ((fea::mesh::elements::Beam3D*) frame)->major_axis();
-				if(c < 0.9) s = {-t[1], t[0], 0};
-				else s = {0, -t[2], t[1]};
+				//node
+				n2 = ends[1];
+				if(!truss && k + 1 < ns)
+				{
+					n2 = model.mesh()->nodes().size();
+					const double r = double(k + 1) / ns;
+					model.mesh()->create_node(x0[0] + r * t[0], x0[1] + r * t[1], x0[2] + r * t[2]);
+				}
+				//element
+				model.mesh()->create_element(truss ? element::Truss3D : element::Beam3D, {n1, n2});
+				fea::mesh::elements::Frame* frame = (fea::mesh::elements::Frame*) model.mesh()->elements().back();
+				frame->material(&materials.at(bar.material));
+				if(tubes.count(bar.section)) frame->section(&tubes.at(bar.section));
+				else frame->section(&rods.at(bar.section));
+				//orientation
+				if(!truss)
+				{
+					const double c = fabs(t[2]) / sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+					math::Vec3& s = ((fea::mesh::elements::Beam3D*) frame)->major_axis();
+					if(c < 0.9) s = {-t[1], t[0], 0};
+					else s = {0, -t[2], t[1]};
+				}
 			}
 		}
 		//supports
@@ -180,16 +194,11 @@ namespace bamboo
 			throw std::runtime_error(std::string("Error: load case ") + data::cases[order[0]].name + " has no loads!");
 		}
 		//solver
-		model.analysis()->solver_static_nonlinear()->enable();
-		model.analysis()->solver_static_nonlinear()->silent(true);
-		model.analysis()->solver_static_nonlinear()->step_max(20);
-		model.analysis()->solver_static_nonlinear()->step_size(1.00e-01);
-		model.analysis()->solver_static_nonlinear()->load_combination(0);
-		model.analysis()->solver_static_nonlinear()->watch_dof().node(nodes.at(49));
-		model.analysis()->solver_static_nonlinear()->watch_dof().dof(dof::Translation_3);
-		model.analysis()->solver_static_nonlinear()->stop_criteria().load_max(1.00e+00);
-		model.analysis()->solver_static_nonlinear()->continuation().type(math::solvers::Continuation::Type::LoadControl);
-		model.analysis()->solver_static_nonlinear()->stop_criteria().add_type(math::solvers::StopCriteria::Type::LoadLimitMaximum);
+		model.analysis()->solver_static_linear()->enable();
+		model.analysis()->solver_static_linear()->silent(true);
+		model.analysis()->solver_static_linear()->load_combination(0);
+		model.analysis()->solver_static_linear()->watch_dof().node(nodes.at(49));
+		model.analysis()->solver_static_linear()->watch_dof().dof(dof::Translation_3);
 		//solve
 		model.solve();
 		compare(model, load_case);
