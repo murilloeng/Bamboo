@@ -1,0 +1,9 @@
+#node label free_dofs (all other dofs fixed)
+   1 Rotulado rx,ry,rz
+   3 Rotulado rx,ry,rz
+  11 Rotulado rx,ry,rz
+  13 Rotulado rx,ry,rz
+   5 Rotulado rx,ry,rz
+   9 Rotulado rx,ry,rz
+  15 Rotulado rx,ry,rz
+  17 Rotulado rx,ry,rz
