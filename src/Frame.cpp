@@ -25,10 +25,10 @@
 
 //Bamboo
 #include "Bamboo/inc/Frame.hpp"
-#include "Bamboo/inc/PorticoData.hpp"
+#include "Bamboo/inc/FrameData.hpp"
 
 /*
-	Model of the 1:3 scale bamboo portico, hard-coded in inc/PorticoData.hpp (extracted from the
+	Model of the 1:3 scale bamboo portico, hard-coded in src/FrameData.cpp (extracted from the
 	Robot model "2025 OFFSETS PORTICO MODELO ESCALA 1_3 DSc.rtd" by tools/robot_rtd.py).
 
 	units: m, N, Pa
@@ -60,7 +60,7 @@ namespace bamboo
 		static std::map<uint32_t, materials::Uniaxial> materials;
 		std::map<uint32_t, uint32_t> nodes;
 		//materials
-		for(const portico::Material& m : portico::materials)
+		for(const data::Material& m : data::materials)
 		{
 			materials[m.label].elastic_modulus(m.E);
 			materials[m.label].poisson_ratio(m.nu);
@@ -68,7 +68,7 @@ namespace bamboo
 			materials[m.label].specific_mass(m.gamma / 9.81);
 		}
 		//sections
-		for(const portico::Section& s : portico::sections)
+		for(const data::Section& s : data::sections)
 		{
 			if(s.t > 0)
 			{
@@ -83,13 +83,13 @@ namespace bamboo
 			}
 		}
 		//nodes
-		for(const portico::Node& n : portico::nodes)
+		for(const data::Node& n : data::nodes)
 		{
 			nodes[n.label] = model.mesh()->nodes().size();
 			model.mesh()->create_node(n.x, n.y, n.z);
 		}
 		//bars
-		for(const portico::Bar& bar : portico::bars)
+		for(const data::Bar& bar : data::bars)
 		{
 			//end nodes (with rigid offsets)
 			std::array<uint32_t, 2> ends;
@@ -128,7 +128,7 @@ namespace bamboo
 			}
 		}
 		//supports
-		for(const uint32_t label : portico::supports)
+		for(const uint32_t label : data::supports)
 		{
 			model.boundary()->create_support(nodes.at(label), dof::Translation_1);
 			model.boundary()->create_support(nodes.at(label), dof::Translation_2);
