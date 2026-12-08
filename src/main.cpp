@@ -1,4 +1,5 @@
 //std
+#include <cmath>
 #include <string>
 #include <cstdio>
 #include <cstdlib>
@@ -6,37 +7,27 @@
 
 //FEA
 #include "FEA/inc/Model.hpp"
+#include "FEA/inc/Mesh/Mesh.hpp"
+#include "FEA/inc/Mesh/Nodes/DOF.hpp"
+#include "FEA/inc/Mesh/Nodes/Node.hpp"
 #include "FEA/inc/Draw/Engine.hpp"
 
 //Bamboo
 #include "Bamboo/inc/Frame.hpp"
-#include "Bamboo/inc/Analysis.hpp"
+#include "Bamboo/inc/FrameData.hpp"
 
-//usage: bamboo.out [case]
-//  case: Robot load case number (3 to 9: Live Load 1 to 7) solved and drawn (default 3)
-//        "all" solves every load case and prints the comparison with Robot, without drawing
 int main(int argc, char** argv)
 {
 	try
 	{
 		const std::string option = argc > 1 ? argv[1] : "3";
-		if(option == "all")
-		{
-			for(uint32_t number = 3; number <= 9; number++)
-			{
-				fea::Model model;
-				bamboo::frame(model);
-				bamboo::loads(model, number);
-				bamboo::solve(model, number);
-			}
-		}
-		else
+		const uint32_t first = option == "all" ? 3 : std::stoul(option);
+		const uint32_t last = option == "all" ? 9 : first;
+		for(uint32_t load_case = first; load_case <= last; load_case++)
 		{
 			fea::Model model;
-			bamboo::frame(model);
-			bamboo::loads(model, std::stoul(option));
-			bamboo::solve(model, std::stoul(option));
-			fea::draw::Engine(&model).start();
+			bamboo::frame(model, load_case);
+			if(option != "all") fea::draw::Engine(&model).start();
 		}
 	}
 	catch(const std::exception& exception)

@@ -2,6 +2,9 @@
 #include <map>
 #include <cmath>
 #include <array>
+#include <vector>
+#include <string>
+#include <stdexcept>
 
 //sections
 #include "Sections/inc/CHS.hpp"
@@ -22,14 +25,44 @@
 #include "FEA/inc/Mesh/Elements/Mechanic/Truss3D.hpp"
 
 #include "FEA/inc/Boundary/Boundary.hpp"
+#include "FEA/inc/Boundary/Loads/LoadCase.hpp"
+
+#include "FEA/inc/Analysis/Analysis.hpp"
+#include "FEA/inc/Analysis/Solvers/StaticNonlinear.hpp"
 
 //Bamboo
 #include "Bamboo/inc/Frame.hpp"
 #include "Bamboo/inc/FrameData.hpp"
 
+//compare
+static void compare(const fea::Model& model, uint32_t load_case)
+{
+	typedef fea::mesh::nodes::DOF dof;
+	double u_fea = 0, u_robot = 0, error = 0;
+	const dof dofs[] = {dof::Translation_1, dof::Translation_2, dof::Translation_3};
+	for(const bamboo::data::Result& result : bamboo::data::results)
+	{
+		uint32_t index = 0;
+		double a = 0, b = 0, d = 0;
+		if(result.case_number != load_case) continue;
+		while(bamboo::data::nodes[index].label != result.node) index++;
+		for(uint32_t i = 0; i < 3; i++)
+		{
+			const double u = model.mesh()->node(index)->state(dofs[i]);
+			a += u * u;
+			b += result.values[i] * result.values[i];
+			d += (u - result.values[i]) * (u - result.values[i]);
+		}
+		u_fea = fmax(u_fea, sqrt(a));
+		u_robot = fmax(u_robot, sqrt(b));
+		error = fmax(error, sqrt(d));
+	}
+	printf("case %u max |u|: FEA %7.3f mm, Robot %7.3f mm, max node difference %7.3f mm\n", load_case, 1e3 * u_fea, 1e3 * u_robot, 1e3 * error);
+}
+
 namespace bamboo
 {
-	void frame(fea::Model& model)
+	void frame(fea::Model& model, uint32_t load_case)
 	{
 		//types
 		typedef fea::mesh::nodes::DOF dof;
@@ -115,5 +148,50 @@ namespace bamboo
 			model.boundary()->create_support(nodes.at(label), dof::Translation_2);
 			model.boundary()->create_support(nodes.at(label), dof::Translation_3);
 		}
+		//loads
+		std::vector<uint32_t> order;
+		for(uint32_t i = 0; i < std::size(data::cases); i++)
+		{
+			if(data::cases[i].number == load_case) order.insert(order.begin(), i);
+			else order.push_back(i);
+		}
+		if(data::cases[order[0]].number != load_case)
+		{
+			throw std::runtime_error("Error: load case " + std::to_string(load_case) + " not found!");
+		}
+		const dof dofs[] = {dof::Translation_1, dof::Translation_2, dof::Translation_3, dof::Rotation_1, dof::Rotation_2, dof::Rotation_3};
+		for(uint32_t k = 0; k < order.size(); k++)
+		{
+			const uint32_t i = order[k];
+			model.boundary()->create_load_case();
+			fea::boundary::LoadCase* fea_case = model.boundary()->load_cases().back();
+			for(const data::Load& load : data::loads)
+			{
+				if(load.case_number != data::cases[i].number) continue;
+				for(uint32_t j = 0; j < 6; j++)
+				{
+					if(load.values[j] != 0) fea_case->create_load_node(nodes.at(load.node), dofs[j], load.values[j]);
+				}
+			}
+			model.boundary()->create_load_combination(k, false, 1);
+		}
+		if(model.boundary()->load_cases()[0]->loads_nodes().empty())
+		{
+			throw std::runtime_error(std::string("Error: load case ") + data::cases[order[0]].name + " has no loads!");
+		}
+		//solver
+		model.analysis()->solver_static_nonlinear()->enable();
+		model.analysis()->solver_static_nonlinear()->silent(true);
+		model.analysis()->solver_static_nonlinear()->step_max(20);
+		model.analysis()->solver_static_nonlinear()->step_size(1.00e-01);
+		model.analysis()->solver_static_nonlinear()->load_combination(0);
+		model.analysis()->solver_static_nonlinear()->watch_dof().node(nodes.at(49));
+		model.analysis()->solver_static_nonlinear()->watch_dof().dof(dof::Translation_3);
+		model.analysis()->solver_static_nonlinear()->stop_criteria().load_max(1.00e+00);
+		model.analysis()->solver_static_nonlinear()->continuation().type(math::solvers::Continuation::Type::LoadControl);
+		model.analysis()->solver_static_nonlinear()->stop_criteria().add_type(math::solvers::StopCriteria::Type::LoadLimitMaximum);
+		//solve
+		model.solve();
+		compare(model, load_case);
 	}
 }
