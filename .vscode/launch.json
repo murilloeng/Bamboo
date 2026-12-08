@@ -1,0 +1,46 @@
+{
+	"version": "0.2.0",
+	"configurations":
+	[
+		{
+			"args": [],
+			"MIMode": "gdb",
+			"type": "cppdbg",
+			"environment": [],
+			"request": "launch",
+			"stopAtEntry": false,
+			"name": "gdb - debug",
+			"externalConsole": false,
+			"cwd": "${workspaceFolder}",
+			"program": "${workspaceFolder}/dist/debug/bamboo.out",
+			"setupCommands":
+			[
+				{
+					"description": "Enable pretty-printing for gdb",
+					"text": "-enable-pretty-printing",
+					"ignoreFailures": true
+				}
+			]
+		},
+		{
+			"args": [],
+			"MIMode": "gdb",
+			"type": "cppdbg",
+			"environment": [],
+			"request": "launch",
+			"stopAtEntry": false,
+			"name": "gdb - release",
+			"externalConsole": false,
+			"cwd": "${workspaceFolder}",
+			"program": "${workspaceFolder}/dist/release/bamboo.out",
+			"setupCommands":
+			[
+				{
+					"description": "Enable pretty-printing for gdb",
+					"text": "-enable-pretty-printing",
+					"ignoreFailures": true
+				}
+			]
+		}
+	]
+}
