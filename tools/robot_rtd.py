@@ -66,7 +66,6 @@ def main(path, out):
 	sec_dim = [struct.unpack('<33d', x[:264]) for x in r.table(L + 'SRDIM')]
 	sec_dt = [struct.unpack('<2d', x[:16]) for x in r.table(L + 'SNDAT')]
 	mat_dat = [struct.unpack('<6d', x) for x in r.table(L + 'MADAT')]
-	off_row = [struct.unpack('<ii', x)[1] for x in r.table(L + 'EXREC')]
 	off_vec = [struct.unpack('<6d', x) for x in r.table(L + 'EXCOR')]
 	rel_flg = [struct.unpack('<Q', x)[0] for x in r.table(L + 'RLFLG')]
 	sup_flg = r.ints(L + 'SUFLG', '<H')
@@ -107,7 +106,9 @@ def main(path, out):
 			rel = rel_lbl[el_rel[i] - 1] if i < len(el_rel) and el_rel[i] else 0
 			off = (0.0,) * 6
 			if i < len(el_off) and el_off[i]:
-				off = off_vec[off_row[lb_ref[off_lbl[el_off[i] - 1] - 1] - 1] - 1]
+				#the label reference indexes EXCOR directly: going through the .003 EXREC permutation
+				#(off_row) instead halves the displacements compared with Robot's own results
+				off = off_vec[lb_ref[off_lbl[el_off[i] - 1] - 1] - 1]
 			f.write('%4d %4d %4d %3d %3d %3d %+.4f' % (el_label[i], node_label[a - 1], node_label[b - 1], sec, mat, rel, el_ang[i]))
 			f.write(' %+.4f %+.4f %+.4f %+.4f %+.4f %+.4f\n' % off)
 	#releases
@@ -121,6 +122,42 @@ def main(path, out):
 		f.write('#node label free_dofs (all other dofs fixed)\n')
 		for (n, _), l in zip([struct.unpack('<ii', x) for x in r.table(S + 'SUREC')], sup_lbl):
 			f.write('%4d %s %s\n' % (node_label[n - 1], lb_name[l - 1], free(sup_flg[lb_ref[l - 1] - 1])))
+	#load cases (names, Robot numbers)
+	case_number = r.ints(S + 'LDNUM')
+	case_names = r.raw(S + 'NMNAM')[32:]
+	def case_name(atr):
+		a, off, ln, _ = struct.unpack('<iiii', atr)
+		return case_names[off - 1: off - 1 + ln].decode('utf-16-le').strip() if a else ''
+	cases = [(k, case_number[k], case_name(x)) for k, x in enumerate(r.table(S + 'NMATR'))]
+	cases = [c for c in cases if c[2]]
+	with open(os.path.join(out, 'cases.dat'), 'w') as f:
+		f.write('#number name\n')
+		for _, n, name in cases:
+			f.write('%d %s\n' % (n, name.replace(' ', '_')))
+	#nodal loads: value in LDREC, case in LO1ATR, nodes as a bitset over the node records (LLATR -> LLDAT/LLTYP)
+	words = [struct.unpack('<I', x)[0] for x in r.table(S + 'LLDAT')]
+	words_index = r.ints(S + 'LLTYP')
+	with open(os.path.join(out, 'loads.dat'), 'w') as f:
+		f.write('#case node Fx Fy Fz Mx My Mz [N, N.m, global]\n')
+		for x, o, l in zip(r.table(S + 'LDREC'), r.table(S + 'LO1ATR'), r.table(S + 'LLATR')):
+			value = struct.unpack('<16d', x)[:6]
+			case = case_number[struct.unpack('<4i', o)[3] - 1]
+			_, first, count, _ = struct.unpack('<4i', l)
+			for w in range(first - 1, first - 1 + count):
+				bits = ~words[w] & 0xffffffff
+				for b in range(32):
+					if bits >> b & 1:
+						f.write('%d %d %+.6e %+.6e %+.6e %+.6e %+.6e %+.6e\n' % ((case, node_label[32 * (words_index[w] - 1) + b]) + value))
+	#Robot results: nodal displacements per case (LRA03 -> LRCOR), for comparison
+	results = [struct.unpack('<6d', x) for x in r.table(S + 'LRCOR')]
+	with open(os.path.join(out, 'results.dat'), 'w') as f:
+		f.write('#case node ux uy uz rx ry rz [m, rad] (Robot, linear analysis)\n')
+		for k, x in enumerate(r.table(S + 'LRA03')):
+			first, count, _ = struct.unpack('<3i', x)
+			if not first: continue
+			for i in range(count):
+				if i + 1 in used_nodes:
+					f.write('%d %d %+.6e %+.6e %+.6e %+.6e %+.6e %+.6e\n' % ((case_number[k], node_label[i]) + results[first - 1 + i]))
 	print('nodes %d, elements %d, sections %d, materials %d' % (len(used_nodes), len(active), len(secs), len(mats)))
 
 
@@ -148,6 +185,12 @@ def header(dat, hpp, cpp):
 	block('Node', ['uint32_t label', 'double x, y, z'], 'nodes', rows('nodes.dat'))
 	block('Bar', ['uint32_t label, node_1, node_2, section, material, release', 'double gamma', 'double offset_1[3], offset_2[3]'], 'bars',
 		[r[:7] + ['{%s}' % ', '.join(r[7:10]), '{%s}' % ', '.join(r[10:13])] for r in rows('elements.dat')])
+	block('Case', ['uint32_t number', 'const char* name'], 'cases',
+		[[r[0], '"%s"' % r[1].replace('_', ' ')] for r in rows('cases.dat')])
+	block('Load', ['uint32_t case_number, node', 'double values[6]'], 'loads',
+		[[r[0], r[1], '{%s}' % ', '.join(r[2:8])] for r in rows('loads.dat')])
+	block('Result', ['uint32_t case_number, node', 'double values[6]'], 'results',
+		[[r[0], r[1], '{%s}' % ', '.join(r[2:8])] for r in rows('results.dat')])
 	supports = [r[0] for r in rows('supports.dat')]
 	h.append('\t\t//releases: label %s (%s): free dofs node 1 = %s, node 2 = %s' % tuple(rows('releases.dat')[0]))
 	h.append('\t\t//supports: pinned (translations fixed, rotations free)')

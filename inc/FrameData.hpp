@@ -42,6 +42,27 @@ namespace bamboo
 		};
 		extern const Bar bars[145];
 
+		struct Case
+		{
+			uint32_t number;
+			const char* name;
+		};
+		extern const Case cases[9];
+
+		struct Load
+		{
+			uint32_t case_number, node;
+			double values[6];
+		};
+		extern const Load loads[37];
+
+		struct Result
+		{
+			uint32_t case_number, node;
+			double values[6];
+		};
+		extern const Result results[480];
+
 		//releases: label 20 (Rotulado-Rotulado): free dofs node 1 = rx,ry,rz, node 2 = ry,rz
 		//supports: pinned (translations fixed, rotations free)
 		extern const uint32_t supports[8];

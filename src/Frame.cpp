@@ -27,25 +27,6 @@
 #include "Bamboo/inc/Frame.hpp"
 #include "Bamboo/inc/FrameData.hpp"
 
-/*
-	Model of the 1:3 scale bamboo portico, hard-coded in src/FrameData.cpp (extracted from the
-	Robot model "2025 OFFSETS PORTICO MODELO ESCALA 1_3 DSc.rtd" by tools/robot_rtd.py).
-
-	units: m, N, Pa
-
-	modelling choices:
-	- bamboo bars: Beam3D with CHS (tube) sections;
-	- cables (steel, CABLE 1): Truss3D with a solid circular section;
-	- bars with the Robot release "Rotulado-Rotulado" (rx, ry, rz free at node 1 and ry, rz free at
-	  node 2): FEA has no end releases, and a bar pinned for bending at both ends carries axial
-	  force only, so these are modelled as Truss3D (the torsion of the bar is lost, which is
-	  irrelevant for a pinned bar);
-	- rigid end offsets: the bar end is a new node at (node + offset) tied to the structural node by
-	  a Rigid3D joint (offsets are global vectors, as in Robot);
-	- supports: pinned (translations fixed, rotations free);
-	- loads (12 Robot load cases) are not set up yet.
-*/
-
 namespace bamboo
 {
 	void frame(fea::Model& model)
@@ -55,43 +36,43 @@ namespace bamboo
 		typedef fea::mesh::joints::Type joint;
 		typedef fea::mesh::elements::Type element;
 		//data
+		std::map<uint32_t, uint32_t> nodes;
 		static std::map<uint32_t, sections::CHS> tubes;
 		static std::map<uint32_t, sections::Circle> rods;
 		static std::map<uint32_t, materials::Uniaxial> materials;
-		std::map<uint32_t, uint32_t> nodes;
 		//materials
 		for(const data::Material& m : data::materials)
 		{
-			materials[m.label].elastic_modulus(m.E);
-			materials[m.label].poisson_ratio(m.nu);
 			materials[m.label].yield_stress(m.fy);
+			materials[m.label].poisson_ratio(m.nu);
+			materials[m.label].elastic_modulus(m.E);
 			materials[m.label].specific_mass(m.gamma / 9.81);
 		}
 		//sections
-		for(const data::Section& s : data::sections)
+		for(const data::Section& section : data::sections)
 		{
-			if(s.t > 0)
+			if(section.t > 0)
 			{
-				tubes[s.label].diameter(s.D);
-				tubes[s.label].thickness(s.t);
-				tubes[s.label].compute();
+				tubes[section.label].diameter(section.D);
+				tubes[section.label].thickness(section.t);
+				tubes[section.label].compute();
 			}
 			else
 			{
-				rods[s.label].diameter(s.D);
-				rods[s.label].compute();
+				rods[section.label].diameter(section.D);
+				rods[section.label].compute();
 			}
 		}
 		//nodes
-		for(const data::Node& n : data::nodes)
+		for(const data::Node& node : data::nodes)
 		{
-			nodes[n.label] = model.mesh()->nodes().size();
-			model.mesh()->create_node(n.x, n.y, n.z);
+			nodes[node.label] = model.mesh()->nodes().size();
+			model.mesh()->create_node(node.x, node.y, node.z);
 		}
 		//bars
 		for(const data::Bar& bar : data::bars)
 		{
-			//end nodes (with rigid offsets)
+			//end nodes
 			std::array<uint32_t, 2> ends;
 			const uint32_t labels[] = {bar.node_1, bar.node_2};
 			const double* offsets[] = {bar.offset_1, bar.offset_2};
@@ -115,7 +96,7 @@ namespace bamboo
 			frame->material(&materials.at(bar.material));
 			if(tubes.count(bar.section)) frame->section(&tubes.at(bar.section));
 			else frame->section(&rods.at(bar.section));
-			//orientation (tubes are axisymmetric: any axis normal to the bar)
+			//orientation
 			if(!truss)
 			{
 				const double* x1 = model.mesh()->node(ends[0])->position();
