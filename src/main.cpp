@@ -8,7 +8,7 @@
 #include "FEA/inc/Draw/Engine.hpp"
 
 //Bamboo
-#include "Bamboo/inc/Portico.hpp"
+#include "Bamboo/inc/Frame.hpp"
 
 int main(void)
 {
@@ -16,8 +16,7 @@ int main(void)
 	{
 		//model
 		fea::Model model;
-		bamboo::portico(model);
-		//draw (no analysis yet)
+		bamboo::frame(model);
 		fea::draw::Engine(&model).start();
 	}
 	catch(const std::exception& exception)

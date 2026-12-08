@@ -2,10 +2,6 @@
 #include <map>
 #include <cmath>
 #include <array>
-#include <string>
-#include <vector>
-#include <cstdio>
-#include <stdexcept>
 
 //sections
 #include "Sections/inc/CHS.hpp"
@@ -16,6 +12,7 @@
 
 //FEA
 #include "FEA/inc/Model.hpp"
+
 #include "FEA/inc/Mesh/Mesh.hpp"
 #include "FEA/inc/Mesh/Nodes/DOF.hpp"
 #include "FEA/inc/Mesh/Nodes/Node.hpp"
@@ -23,13 +20,15 @@
 #include "FEA/inc/Mesh/Elements/Type.hpp"
 #include "FEA/inc/Mesh/Elements/Mechanic/Beam3D.hpp"
 #include "FEA/inc/Mesh/Elements/Mechanic/Truss3D.hpp"
+
 #include "FEA/inc/Boundary/Boundary.hpp"
 
 //Bamboo
-#include "Bamboo/inc/Portico.hpp"
+#include "Bamboo/inc/Frame.hpp"
+#include "Bamboo/inc/PorticoData.hpp"
 
 /*
-	Model of the 1:3 scale bamboo portico, read from the files in data/portico (extracted from the
+	Model of the 1:3 scale bamboo portico, hard-coded in inc/PorticoData.hpp (extracted from the
 	Robot model "2025 OFFSETS PORTICO MODELO ESCALA 1_3 DSc.rtd" by tools/robot_rtd.py).
 
 	units: m, N, Pa
@@ -47,33 +46,9 @@
 	- loads (12 Robot load cases) are not set up yet.
 */
 
-namespace
-{
-	static FILE* open(const char* path)
-	{
-		FILE* file = fopen(path, "r");
-		if(!file) throw std::runtime_error(std::string("Error: unable to open ") + path);
-		return file;
-	}
-	static std::vector<std::string> lines(const char* path)
-	{
-		char line[1024];
-		std::vector<std::string> list;
-		FILE* file = open(path);
-		while(fgets(line, sizeof(line), file)) if(line[0] != '#' && line[0] != '\n') list.push_back(line);
-		fclose(file);
-		return list;
-	}
-	struct Bar
-	{
-		uint32_t label, nodes[2], section, material, release;
-		double gamma, offsets[2][3];
-	};
-}
-
 namespace bamboo
 {
-	void portico(fea::Model& model)
+	void frame(fea::Model& model)
 	{
 		//types
 		typedef fea::mesh::nodes::DOF dof;
@@ -84,68 +59,46 @@ namespace bamboo
 		static std::map<uint32_t, sections::Circle> rods;
 		static std::map<uint32_t, materials::Uniaxial> materials;
 		std::map<uint32_t, uint32_t> nodes;
-		std::vector<Bar> bars;
 		//materials
-		for(const std::string& line : lines("data/portico/materials.dat"))
+		for(const portico::Material& m : portico::materials)
 		{
-			char name[64];
-			uint32_t label;
-			double E, G, nu, alpha, gamma, fy;
-			if(sscanf(line.c_str(), "%u %63s %lf %lf %lf %lf %lf %lf", &label, name, &E, &G, &nu, &alpha, &gamma, &fy) != 8)
-				throw std::runtime_error("Error: bad line in materials.dat: " + line);
-			materials[label].elastic_modulus(E);
-			materials[label].poisson_ratio(nu);
-			materials[label].yield_stress(fy);
-			materials[label].specific_mass(gamma / 9.81);
+			materials[m.label].elastic_modulus(m.E);
+			materials[m.label].poisson_ratio(m.nu);
+			materials[m.label].yield_stress(m.fy);
+			materials[m.label].specific_mass(m.gamma / 9.81);
 		}
 		//sections
-		for(const std::string& line : lines("data/portico/sections.dat"))
+		for(const portico::Section& s : portico::sections)
 		{
-			char name[64];
-			uint32_t label;
-			double D, t, A, J, Iy, Iz;
-			if(sscanf(line.c_str(), "%u %63s %lf %lf %lf %lf %lf %lf", &label, name, &D, &t, &A, &J, &Iy, &Iz) != 8)
-				throw std::runtime_error("Error: bad line in sections.dat: " + line);
-			if(t > 0)
+			if(s.t > 0)
 			{
-				tubes[label].diameter(D);
-				tubes[label].thickness(t);
-				tubes[label].compute();
+				tubes[s.label].diameter(s.D);
+				tubes[s.label].thickness(s.t);
+				tubes[s.label].compute();
 			}
 			else
 			{
-				rods[label].diameter(D);
-				rods[label].compute();
+				rods[s.label].diameter(s.D);
+				rods[s.label].compute();
 			}
 		}
 		//nodes
-		for(const std::string& line : lines("data/portico/nodes.dat"))
+		for(const portico::Node& n : portico::nodes)
 		{
-			double x[3];
-			uint32_t label;
-			if(sscanf(line.c_str(), "%u %lf %lf %lf", &label, x + 0, x + 1, x + 2) != 4)
-				throw std::runtime_error("Error: bad line in nodes.dat: " + line);
-			nodes[label] = model.mesh()->nodes().size();
-			model.mesh()->create_node(x);
+			nodes[n.label] = model.mesh()->nodes().size();
+			model.mesh()->create_node(n.x, n.y, n.z);
 		}
 		//bars
-		for(const std::string& line : lines("data/portico/elements.dat"))
-		{
-			Bar bar;
-			if(sscanf(line.c_str(), "%u %u %u %u %u %u %lf %lf %lf %lf %lf %lf %lf", &bar.label, &bar.nodes[0], &bar.nodes[1],
-				&bar.section, &bar.material, &bar.release, &bar.gamma, &bar.offsets[0][0], &bar.offsets[0][1], &bar.offsets[0][2],
-				&bar.offsets[1][0], &bar.offsets[1][1], &bar.offsets[1][2]) != 13)
-				throw std::runtime_error("Error: bad line in elements.dat: " + line);
-			bars.push_back(bar);
-		}
-		for(const Bar& bar : bars)
+		for(const portico::Bar& bar : portico::bars)
 		{
 			//end nodes (with rigid offsets)
 			std::array<uint32_t, 2> ends;
+			const uint32_t labels[] = {bar.node_1, bar.node_2};
+			const double* offsets[] = {bar.offset_1, bar.offset_2};
 			for(uint32_t i = 0; i < 2; i++)
 			{
-				const double* o = bar.offsets[i];
-				ends[i] = nodes.at(bar.nodes[i]);
+				const double* o = offsets[i];
+				ends[i] = nodes.at(labels[i]);
 				if(o[0] != 0 || o[1] != 0 || o[2] != 0)
 				{
 					const double* x = model.mesh()->node(ends[i])->position();
@@ -175,11 +128,8 @@ namespace bamboo
 			}
 		}
 		//supports
-		for(const std::string& line : lines("data/portico/supports.dat"))
+		for(const uint32_t label : portico::supports)
 		{
-			uint32_t label;
-			if(sscanf(line.c_str(), "%u", &label) != 1)
-				throw std::runtime_error("Error: bad line in supports.dat: " + line);
 			model.boundary()->create_support(nodes.at(label), dof::Translation_1);
 			model.boundary()->create_support(nodes.at(label), dof::Translation_2);
 			model.boundary()->create_support(nodes.at(label), dof::Translation_3);
